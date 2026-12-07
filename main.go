@@ -10,7 +10,7 @@ import (
 
 	"github.com/charliemcelfresh/canonical-go/internal/app"
 	"github.com/charliemcelfresh/canonical-go/internal/config"
-	db2 "github.com/charliemcelfresh/canonical-go/internal/db"
+	"github.com/charliemcelfresh/canonical-go/internal/db"
 	"github.com/charliemcelfresh/canonical-go/internal/handlers"
 	"github.com/charliemcelfresh/canonical-go/internal/repository"
 	"github.com/charliemcelfresh/canonical-go/internal/server"
@@ -34,8 +34,14 @@ func main() {
 
 	err := func() error {
 		c := config.New()
-		myLogger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: c.Logger.Level}))
-		repo := repository.New(db2.New(c))
+		myLogger := slog.New(
+			slog.NewJSONHandler(
+				os.Stdout, &slog.HandlerOptions{
+					Level: c.Logger.Level,
+				},
+			),
+		)
+		repo := repository.New(db.New(c))
 		// Always close the pool, whether Serve returns an error or not.
 		defer repo.Close()
 		myHandler := handlers.New(repo)

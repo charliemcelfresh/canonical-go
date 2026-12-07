@@ -2,51 +2,78 @@ package app_test
 
 import (
 	"context"
-	"log/slog"
+	"errors"
 	"net/http"
 	"testing"
 
 	"github.com/charliemcelfresh/canonical-go/internal/app"
 	"github.com/charliemcelfresh/canonical-go/internal/config"
-	db2 "github.com/charliemcelfresh/canonical-go/internal/db"
-	"github.com/charliemcelfresh/canonical-go/internal/repository"
+	"github.com/stretchr/testify/mock"
 )
 
-type mockServer struct {
-	Handler          *http.Handler
-	Started, Stopped chan struct{}
-}
+func Test_Unit_ListenAndServeErrorShutdownFailedCloseFailed(t *testing.T) {
+	srv := new(myMock)
+	srv.On("ListenAndServe").Return(nil)
+	shutdownErr := errors.New("shutdown failed")
+	srv.On("Shutdown", mock.Anything).Return(shutdownErr)
+	closedErr := errors.New("closed failed")
+	srv.On("Close").Return(closedErr)
+	a := app.New(config.New(), srv, &noopLogger{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
-func (m *mockServer) ListenAndServe() error {
-	return http.ErrServerClosed
-}
+	errCh := make(chan error, 1)
+	go func() { errCh <- a.Serve(ctx) }()
 
-func (m *mockServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	cancel()
+	err := <-errCh
 
-}
-
-func (m *mockServer) Shutdown(ctx context.Context) error {
-	return nil
-}
-
-func (m *mockServer) Close() error {
-	return nil
-}
-
-func Test_Unit_ErrServerClosed(t *testing.T) {
-	c := config.New()
-	db := db2.New(c)
-	r := repository.New(db)
-	m := &mockServer{
-		Started: make(chan struct{}),
-		Stopped: make(chan struct{}),
+	if !errors.Is(err, shutdownErr) {
+		t.Fatalf("got %v", err)
 	}
-	a := app.New(c, m, r, &noopLogger{})
+	if !errors.Is(err, closedErr) {
+		t.Fatalf("got %v", err)
+	}
 }
 
-type noopLogger struct {
+func Test_Unit_ListenAndServeErrorNotErrServerClosed(t *testing.T) {
+	srv := new(myMock)
+	listenAndServeErr := errors.New("Other ListenAndServe Err")
+	srv.On("ListenAndServe").Return(listenAndServeErr)
+	srv.On("Shutdown", mock.Anything).Return(nil)
+	srv.On("Close").Return(nil)
+	a := app.New(config.New(), srv, &noopLogger{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- a.Serve(ctx) }()
+
+	cancel()
+	err := <-errCh
+
+	if !errors.Is(err, listenAndServeErr) {
+		t.Fatalf("got %v", err)
+	}
 }
 
-func (n *noopLogger) LogAttrs(ctx context.Context, level slog.Level, msg string, attrs ...slog.Attr) {
-	// do nothing
+func Test_Unit_ListenAndServeErrorShutdownFailedCloseSucceeded(t *testing.T) {
+	srv := new(myMock)
+	srv.On("ListenAndServe").Return(http.ErrServerClosed)
+	shutdownFailedErr := errors.New("Shutdown failed")
+	srv.On("Shutdown", mock.Anything).Return(shutdownFailedErr)
+	srv.On("Close").Return(nil)
+	a := app.New(config.New(), srv, &noopLogger{})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	errCh := make(chan error, 1)
+	go func() { errCh <- a.Serve(ctx) }()
+
+	cancel()
+	err := <-errCh
+
+	if !errors.Is(err, shutdownFailedErr) {
+		t.Fatalf("got %v", err)
+	}
 }

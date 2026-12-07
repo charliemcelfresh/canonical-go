@@ -35,7 +35,7 @@ func New(c *config.Config) *DB {
 	if err != nil {
 		log.Fatalf("db.New: create pool: %v", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
+	if err = pool.Ping(ctx); err != nil {
 		log.Fatalf("db.New: ping: %v", err)
 	}
 
